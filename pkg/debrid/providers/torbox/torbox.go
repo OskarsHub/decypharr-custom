@@ -352,6 +352,9 @@ func (tb *Torbox) UpdateTorrent(t *types.Torrent) error {
 		return fmt.Errorf("torbox API error: Status: %d", resp.StatusCode)
 	}
 	data := res.Data
+	if data == nil {
+		return fmt.Errorf("torbox API returned empty data for torrent %s", t.Id)
+	}
 	name := data.Name
 
 	t.Name = name
@@ -429,9 +432,10 @@ func (tb *Torbox) CheckStatus(torrent *types.Torrent) (*types.Torrent, error) {
 }
 
 func (tb *Torbox) DeleteTorrent(torrentId string) error {
+	// TorBox requires POST to /api/torrents/controltorrent, not DELETE
 	payload := map[string]string{"torrent_id": torrentId, "action": "Delete"}
 
-	resp, err := tb.doDelete(fmt.Sprintf("/api/torrents/controltorrent/%s", torrentId), payload)
+	resp, err := tb.doPostForm("/api/torrents/controltorrent", payload, nil)
 	if err != nil {
 		return err
 	}
@@ -455,7 +459,8 @@ func (tb *Torbox) fetchDownloadLink(account *account.Account, id string, file *t
 	query.Set("file_id", file.Id)
 	query.Set("redirect", "true")
 
-	downloadURL := fmt.Sprintf("%s/api/torrents/requestdl/%s", tb.Host, query.Encode())
+	// Use ? to properly separate path from query params — previously used / which broke the URL
+	downloadURL := fmt.Sprintf("%s/api/torrents/requestdl?%s", tb.Host, query.Encode())
 
 	now := time.Now()
 
@@ -620,13 +625,14 @@ func (tb *Torbox) GetProfile() (*types.Profile, error) {
 		Expiration: expiration,
 	}
 
+	// Plan IDs from TorBox: 0=free, 1=essential, 2=standard, 3=pro
 	switch userData.Plan {
 	case 1:
 		profile.Type = "essential"
 	case 2:
-		profile.Type = "pro"
-	case 3:
 		profile.Type = "standard"
+	case 3:
+		profile.Type = "pro"
 	default:
 		profile.Type = "free"
 	}
